@@ -1,0 +1,437 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Gym Lehel | Auslastung</title>
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+<style>
+:root {
+  --bg:#0b1018; --panel:#141d29; --border:#263445;
+  --text:#edf3fa; --muted:#91a1b5;
+  --green:#42d392; --blue:#55aaff; --orange:#ffb454; --red:#ff6868;
+}
+* { box-sizing:border-box }
+body {
+  margin:0; background:var(--bg); color:var(--text);
+  font-family:Inter,system-ui,-apple-system,sans-serif;
+}
+main { max-width:1180px; margin:auto; padding:32px 22px 60px }
+header { display:flex; justify-content:space-between; align-items:center;
+  gap:15px; margin-bottom:28px }
+h1 { font-size:25px; margin:0; letter-spacing:-.7px }
+h1 span { color:var(--green) }
+h2 { font-size:17px; margin:0 }
+.subtitle, .muted { color:var(--muted); font-size:13px }
+.status { font-size:12px; color:var(--green); border:1px solid #285b49;
+  padding:7px 11px; border-radius:20px; white-space:nowrap }
+
+.card { background:var(--panel); border:1px solid var(--border);
+  border-radius:15px; padding:22px; min-width:0 }
+.kpis { display:grid; grid-template-columns:repeat(4,1fr); gap:16px }
+.label { color:var(--muted); font-size:13px }
+.big { font-size:36px; font-weight:750; letter-spacing:-1.3px; margin:10px 0 4px }
+.big.small { font-size:22px }
+.unit { font-size:15px; color:var(--muted); font-weight:400 }
+.pill { display:inline-block; font-size:12px; border:1px solid;
+  border-radius:20px; padding:3px 10px; margin-top:4px }
+.bar { height:9px; background:#293747; border-radius:20px; overflow:hidden; margin:14px 0 8px }
+.fill { height:100%; width:0; border-radius:20px; transition:width .4s, background .4s }
+
+.section { margin-top:20px }
+.section-title { display:flex; justify-content:space-between; align-items:center;
+  gap:12px; margin-bottom:14px; flex-wrap:wrap }
+select { background:#202d3d; color:var(--text); border:1px solid var(--border);
+  border-radius:8px; padding:8px 11px; font-size:13px }
+.chart-wrap { height:300px; position:relative }
+
+.forecast-grid { display:grid; grid-template-columns:repeat(4,1fr); gap:12px }
+.forecast-item { background:#1b2937; padding:15px; border-radius:10px }
+.forecast-item .t { color:var(--muted); font-size:13px }
+.forecast-item strong { display:block; font-size:22px; margin:7px 0 4px }
+
+.heatmap { display:grid; grid-template-columns:34px repeat(24,minmax(14px,1fr));
+  gap:3px; overflow-x:auto }
+.hm-head { font-size:11px; color:var(--muted); text-align:center }
+.hm-day { font-size:12px; color:var(--muted); display:flex; align-items:center }
+.hm-cell { height:22px; border-radius:4px; background:#1b2735 }
+
+footer { margin-top:24px; color:var(--muted); font-size:12px; text-align:center }
+#error { color:var(--orange); font-size:13px; margin-top:12px }
+
+@media (max-width:900px) {
+  .kpis { grid-template-columns:repeat(2,1fr) }
+}
+@media (max-width:720px) {
+  main { padding:22px 14px 40px }
+  h1 { font-size:20px }
+  .big { font-size:30px }
+  .forecast-grid { grid-template-columns:repeat(2,1fr) }
+  .chart-wrap { height:240px }
+}
+</style>
+</head>
+<body>
+<main>
+
+<header>
+  <div>
+    <h1>GYM <span>LEHEL</span></h1>
+    <div class="subtitle">Auslastung · München</div>
+  </div>
+  <div class="status" id="status">● Verbinde...</div>
+</header>
+
+<section class="kpis">
+  <div class="card">
+    <div class="label">Jetzt im Studio</div>
+    <div class="big"><span id="current">–</span> <span class="unit">Pers.</span></div>
+    <span class="pill" id="levelPill">–</span>
+    <div class="muted" id="capacity" style="margin-top:8px">Kapazität –</div>
+  </div>
+  <div class="card">
+    <div class="label">Auslastung</div>
+    <div class="big" id="percent">–</div>
+    <div class="bar"><div class="fill" id="fill"></div></div>
+    <div class="muted" id="trend">–</div>
+  </div>
+  <div class="card">
+    <div class="label">Heute</div>
+    <div class="big small" id="peak">–</div>
+    <div class="muted" id="peakTime">Spitze heute</div>
+    <div class="muted" id="todayAvg" style="margin-top:6px">Ø –</div>
+  </div>
+  <div class="card">
+    <div class="label">Letzte Messung</div>
+    <div class="big small" id="updated">–</div>
+    <div class="muted" id="freshness">Warte auf Daten</div>
+  </div>
+</section>
+
+<section class="section card">
+  <div class="section-title">
+    <h2>Prognose · nächste 4 Stunden</h2>
+    <span class="muted" id="forecastNote"></span>
+  </div>
+  <div class="forecast-grid" id="forecast">
+    <div class="muted">Prognose wird berechnet...</div>
+  </div>
+</section>
+
+<section class="section card">
+  <div class="section-title">
+    <h2>Auslastung nach Uhrzeit</h2>
+    <select id="weekday">
+      <option value="all" selected>Alle Tage</option>
+      <option value="1">Montag</option>
+      <option value="2">Dienstag</option>
+      <option value="3">Mittwoch</option>
+      <option value="4">Donnerstag</option>
+      <option value="5">Freitag</option>
+      <option value="6">Samstag</option>
+      <option value="0">Sonntag</option>
+    </select>
+  </div>
+  <div class="chart-wrap"><canvas id="historyChart"></canvas></div>
+  <p class="muted" id="chartNote"></p>
+</section>
+
+<section class="section card">
+  <div class="section-title">
+    <h2>Wann ist es ruhig? · Wochentag × Uhrzeit</h2>
+    <span class="muted">Ø Auslastung der gesammelten Daten</span>
+  </div>
+  <div class="heatmap" id="heatmap"></div>
+</section>
+
+<div id="error"></div>
+<footer>
+  GYM Fitness Lehel · Messung alle 30 Minuten · Prognosen sind Schätzungen
+  auf Basis historischer Werte · Stand: <span id="lastLoad">–</span>
+</footer>
+
+</main>
+
+<script>
+const $ = id => document.getElementById(id);
+const TZ = "Europe/Berlin";
+const DAY_INDEX = { Sun:0, Mon:1, Tue:2, Wed:3, Thu:4, Fri:5, Sat:6 };
+const DAY_LABELS = ["So","Mo","Di","Mi","Do","Fr","Sa"];
+const DAY_PLURAL = ["Sonntage","Montage","Dienstage","Mittwoche","Donnerstage","Freitage","Samstage"];
+const ROW_ORDER = [1,2,3,4,5,6,0];
+
+let records = [];
+let cells = [];
+let chart = null;
+
+// Zeitzone Berlin, unabhängig vom Gerät des Besuchers
+function berlin(ts) {
+  const d = new Date(ts);
+  const day = DAY_INDEX[new Intl.DateTimeFormat("en-US",
+    { timeZone:TZ, weekday:"short" }).format(d)];
+  const hour = Number(new Intl.DateTimeFormat("en-GB",
+    { timeZone:TZ, hour:"2-digit", hourCycle:"h23" }).format(d));
+  const date = new Intl.DateTimeFormat("en-CA",
+    { timeZone:TZ, year:"numeric", month:"2-digit", day:"2-digit" }).format(d);
+  return { day, hour, date };
+}
+
+function fmtTime(ts) {
+  return new Date(ts).toLocaleTimeString("de-DE",
+    { timeZone:TZ, hour:"2-digit", minute:"2-digit" });
+}
+function fmtDateTime(ts) {
+  return new Date(ts).toLocaleString("de-DE",
+    { timeZone:TZ, day:"2-digit", month:"2-digit", hour:"2-digit", minute:"2-digit" });
+}
+
+function pctOf(r) {
+  return r.max_capacity > 0 ? r.current / r.max_capacity * 100 : 0;
+}
+
+function level(pct) {
+  if (pct >= 70) return { label:"Voll", color:"#ff6868" };
+  if (pct >= 40) return { label:"Mittel", color:"#ffb454" };
+  return { label:"Ruhig", color:"#42d392" };
+}
+
+// Summen je Wochentag und Stunde
+function buildCells() {
+  cells = Array.from({ length:7 }, () =>
+    Array.from({ length:24 }, () => ({ sumPct:0, sumAbs:0, n:0 })));
+  records.forEach(r => {
+    if (!(r.max_capacity > 0)) return;
+    const { day, hour } = berlin(r.timestamp);
+    const c = cells[day][hour];
+    c.sumPct += pctOf(r);
+    c.sumAbs += r.current;
+    c.n++;
+  });
+}
+
+// Durchschnitt für eine Stunde; weekday = "all" oder Zahl als Text/Zahl
+function hourStat(weekday, hour) {
+  const days = weekday === "all" ? [0,1,2,3,4,5,6] : [Number(weekday)];
+  let sp = 0, sa = 0, n = 0;
+  days.forEach(d => {
+    const c = cells[d][hour];
+    sp += c.sumPct; sa += c.sumAbs; n += c.n;
+  });
+  return n ? { pct: sp / n, avg: sa / n, n } : null;
+}
+
+function drawChart() {
+  const weekday = $("weekday").value;
+  const stats = Array.from({ length:24 }, (_, h) => hourStat(weekday, h));
+
+  if (chart) chart.destroy();
+  chart = new Chart($("historyChart"), {
+    type: "bar",
+    data: {
+      labels: stats.map((_, h) => String(h).padStart(2, "0") + ":00"),
+      datasets: [{
+        data: stats.map(s => s ? Math.round(s.pct * 10) / 10 : null),
+        backgroundColor: stats.map(s => s ? level(s.pct).color : "#293747"),
+        borderRadius: 6
+      }]
+    },
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      plugins: {
+        legend: { display:false },
+        tooltip: {
+          callbacks: {
+            label: ctx => {
+              const s = stats[ctx.dataIndex];
+              return s
+                ? `Ø ${s.avg.toFixed(0)} Personen (${s.pct.toFixed(0)} %) · ${s.n} Messungen`
+                : "Keine Daten";
+            }
+          }
+        }
+      },
+      scales: {
+        x: { grid:{ display:false }, ticks:{ color:"#91a1b5" } },
+        y: {
+          beginAtZero: true,
+          max: 100,
+          ticks: { color:"#91a1b5", callback: v => v + " %" },
+          grid: { color:"#263445" }
+        }
+      }
+    }
+  });
+
+  const withData = stats.filter(Boolean).length;
+  const scope = weekday === "all" ? "über alle Tage" : "aller " + DAY_PLURAL[Number(weekday)];
+  $("chartNote").textContent =
+    `Ø ${scope} · ${withData} Stunden mit Messwerten · Zeitzone Berlin`;
+}
+
+function drawHeatmap() {
+  const host = $("heatmap");
+  host.innerHTML = "";
+
+  host.appendChild(document.createElement("div"));
+  for (let h = 0; h < 24; h++) {
+    const head = document.createElement("div");
+    head.className = "hm-head";
+    head.textContent = h % 3 === 0 ? String(h) : "";
+    host.appendChild(head);
+  }
+
+  ROW_ORDER.forEach(day => {
+    const label = document.createElement("div");
+    label.className = "hm-day";
+    label.textContent = DAY_LABELS[day];
+    host.appendChild(label);
+
+    for (let h = 0; h < 24; h++) {
+      const s = hourStat(day, h);
+      const cell = document.createElement("div");
+      cell.className = "hm-cell";
+      if (s) {
+        cell.style.background = level(s.pct).color;
+        cell.style.opacity = (0.3 + 0.7 * Math.min(1, s.pct / 100)).toFixed(2);
+        cell.title = `${DAY_LABELS[day]} ${String(h).padStart(2,"0")}:00 · Ø ${s.avg.toFixed(0)} Pers. (${s.pct.toFixed(0)} %) · ${s.n} Messungen`;
+      } else {
+        cell.title = `${DAY_LABELS[day]} ${String(h).padStart(2,"0")}:00 · keine Daten`;
+      }
+      host.appendChild(cell);
+    }
+  });
+}
+
+function drawForecast() {
+  const now = Date.now();
+  const items = [];
+
+  for (let h = 1; h <= 4; h++) {
+    const t = new Date(now + h * 3600000);
+    const { day, hour } = berlin(t);
+    let s = hourStat(String(day), hour);
+    if (!s) s = hourStat("all", hour);
+    items.push({ time: fmtTime(t), s });
+  }
+
+  $("forecast").innerHTML = items.map(item => {
+    if (!item.s) {
+      return `<div class="forecast-item"><div class="t">${item.time} Uhr</div>
+        <strong>–</strong><span class="muted">Keine Daten</span></div>`;
+    }
+    const lvl = level(item.s.pct);
+    return `<div class="forecast-item">
+      <div class="t">${item.time} Uhr</div>
+      <strong>${Math.round(item.s.avg)} <span class="unit">Pers.</span></strong>
+      <span class="pill" style="color:${lvl.color};border-color:${lvl.color}">${lvl.label}</span>
+    </div>`;
+  }).join("");
+
+  const valid = items.filter(i => i.s);
+  if (valid.length) {
+    const best = valid.reduce((a, b) => b.s.pct < a.s.pct ? b : a);
+    $("forecastNote").textContent = `Ruhigste Zeit: ${best.time} Uhr`;
+  } else {
+    $("forecastNote").textContent = "Noch nicht genug Daten";
+  }
+}
+
+function drawToday() {
+  const todayStr = berlin(Date.now()).date;
+  const todays = records.filter(r => berlin(r.timestamp).date === todayStr);
+
+  if (!todays.length) {
+    $("peak").textContent = "–";
+    $("peakTime").textContent = "Noch keine Messung heute";
+    $("todayAvg").textContent = "Ø –";
+    return;
+  }
+  const peak = todays.reduce((a, b) => b.current > a.current ? b : a);
+  const avg = todays.reduce((s, r) => s + r.current, 0) / todays.length;
+
+  $("peak").textContent = peak.current + " Pers.";
+  $("peakTime").textContent = "Spitze um " + fmtTime(peak.timestamp) + " Uhr";
+  $("todayAvg").textContent = `Ø ${avg.toFixed(0)} Personen · ${todays.length} Messungen`;
+}
+
+function updateDashboard() {
+  if (!records.length) {
+    $("status").textContent = "● Keine Daten";
+    $("error").textContent = "Noch keine Messdaten vorhanden.";
+    return;
+  }
+
+  const latest = records[records.length - 1];
+  const prev = records[records.length - 2];
+  const pct = pctOf(latest);
+  const lvl = level(pct);
+  const ageMin = Math.max(0, Math.round((Date.now() - new Date(latest.timestamp).getTime()) / 60000));
+  const stale = ageMin > 60;
+
+  $("current").textContent = latest.current;
+  $("capacity").textContent = "Kapazität: " + latest.max_capacity + " Personen";
+  $("levelPill").textContent = lvl.label;
+  $("levelPill").style.color = lvl.color;
+  $("levelPill").style.borderColor = lvl.color;
+
+  $("percent").textContent = pct.toFixed(0) + " %";
+  $("fill").style.width = Math.min(100, pct) + "%";
+  $("fill").style.background = lvl.color;
+
+  if (prev) {
+    const delta = latest.current - prev.current;
+    const arrow = delta > 0 ? "↑" : delta < 0 ? "↓" : "→";
+    $("trend").textContent = `${arrow} ${delta > 0 ? "+" : ""}${delta} seit letzter Messung`;
+    $("trend").style.color = delta > 0 ? "#ffb454" : delta < 0 ? "#42d392" : "#91a1b5";
+  } else {
+    $("trend").textContent = "";
+  }
+
+  $("updated").textContent = fmtDateTime(latest.timestamp);
+  $("freshness").textContent = stale ? `Vor ${ageMin} Min. · veraltet` : `Vor ${ageMin} Min.`;
+
+  $("status").textContent = stale ? "● Daten veraltet" : "● Live";
+  $("status").style.color = stale ? "#ffb454" : "#42d392";
+  $("status").style.borderColor = stale ? "#6b5128" : "#285b49";
+
+  drawToday();
+  drawChart();
+  drawHeatmap();
+  drawForecast();
+  $("lastLoad").textContent = fmtTime(Date.now()) + " Uhr";
+}
+
+async function loadData() {
+  try {
+    const response = await fetch("./data.json?t=" + Date.now(), { cache:"no-store" });
+    if (!response.ok) throw new Error("HTTP " + response.status);
+    const data = await response.json();
+
+    records = data
+      .filter(r => r.timestamp &&
+        Number.isFinite(Number(r.current)) &&
+        Number.isFinite(Number(r.max_capacity)))
+      .map(r => ({
+        timestamp: r.timestamp,
+        current: Number(r.current),
+        max_capacity: Number(r.max_capacity)
+      }))
+      .sort((a, b) => new Date(a.timestamp) - new Date(b.timestamp));
+
+    buildCells();
+    $("error").textContent = "";
+    updateDashboard();
+  } catch (e) {
+    $("status").textContent = "● Verbindungsfehler";
+    $("status").style.color = "#ff6868";
+    $("error").textContent = "Daten konnten nicht geladen werden: " + e.message;
+  }
+}
+
+$("weekday").addEventListener("change", drawChart);
+loadData();
+setInterval(loadData, 5 * 60 * 1000);
+</script>
+</body>
+</html>
