@@ -1,0 +1,269 @@
+
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>EVO Lehel | Occupancy Dashboard</title>
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+<style>
+:root {
+  --bg:#0b1018; --panel:#141d29; --border:#263445;
+  --text:#edf3fa; --muted:#91a1b5;
+  --green:#42d392; --blue:#55aaff; --orange:#ffb454;
+}
+* {box-sizing:border-box}
+body {
+  margin:0; background:var(--bg); color:var(--text);
+  font-family:Inter,system-ui,-apple-system,sans-serif;
+}
+main {max-width:1180px;margin:auto;padding:32px 22px 60px}
+header {display:flex;justify-content:space-between;align-items:center;
+  gap:15px;margin-bottom:30px}
+h1 {font-size:25px;margin:0;letter-spacing:-.7px}
+h1 span {color:var(--green)}
+.subtitle,.muted {color:var(--muted);font-size:13px}
+.status {font-size:12px;color:var(--green);border:1px solid #285b49;
+  padding:7px 11px;border-radius:20px}
+.grid {display:grid;grid-template-columns:repeat(3,1fr);gap:16px}
+.card {background:var(--panel);border:1px solid var(--border);
+  border-radius:15px;padding:22px;min-width:0}
+.label {color:var(--muted);font-size:13px}
+.value {font-size:38px;font-weight:750;letter-spacing:-1.5px;margin:10px 0 4px}
+.unit {font-size:15px;color:var(--muted);font-weight:400}
+.bar {height:9px;background:#293747;border-radius:20px;overflow:hidden;margin-top:18px}
+.fill {height:100%;width:0;background:var(--green);border-radius:20px;transition:width .4s}
+.section {margin-top:22px}
+.section-title {display:flex;justify-content:space-between;align-items:center;
+  gap:12px;margin-bottom:14px}
+h2 {font-size:17px;margin:0}
+select,button {background:#202d3d;color:var(--text);border:1px solid var(--border);
+  border-radius:8px;padding:8px 11px;font-size:13px}
+.chart-wrap {height:320px;position:relative}
+.forecast-grid {display:grid;grid-template-columns:repeat(4,1fr);gap:12px}
+.forecast-item {background:#1b2937;padding:15px;border-radius:10px}
+.forecast-item strong {display:block;font-size:22px;margin-top:7px}
+.forecast-item small {color:var(--muted)}
+footer {margin-top:24px;color:var(--muted);font-size:12px;text-align:center}
+#error {color:var(--orange);font-size:13px;margin-top:12px}
+@media(max-width:720px) {
+ main {padding:22px 14px 40px}
+ .grid {grid-template-columns:1fr}
+ .forecast-grid {grid-template-columns:repeat(2,1fr)}
+ .chart-wrap {height:260px}
+ h1 {font-size:20px}
+}
+</style>
+</head>
+<body>
+<main>
+<header>
+  <div>
+    <h1>EVO <span>LEHEL</span></h1>
+    <div class="subtitle">Occupancy intelligence · München</div>
+  </div>
+  <div class="status" id="status">● Verbinde...</div>
+</header>
+
+<section class="grid">
+  <div class="card">
+    <div class="label">Aktuelle Besucher</div>
+    <div class="value"><span id="current">–</span>
+      <span class="unit">Personen</span></div>
+    <div class="muted" id="capacity">Kapazität: –</div>
+  </div>
+  <div class="card">
+    <div class="label">Aktuelle Auslastung</div>
+    <div class="value" id="percent">–</div>
+    <div class="bar"><div class="fill" id="fill"></div></div>
+  </div>
+  <div class="card">
+    <div class="label">Letzte Messung</div>
+    <div class="value" style="font-size:25px" id="updated">–</div>
+    <div class="muted" id="freshness">Warte auf Daten</div>
+  </div>
+</section>
+
+<section class="section card">
+  <div class="section-title">
+    <h2>Auslastungsverlauf</h2>
+    <select id="range">
+      <option value="24">Letzte 24 Stunden</option>
+      <option value="168" selected>Letzte 7 Tage</option>
+      <option value="720">Letzte 30 Tage</option>
+    </select>
+  </div>
+  <div class="chart-wrap"><canvas id="historyChart"></canvas></div>
+</section>
+
+<section class="section card">
+  <div class="section-title">
+    <h2>Auslastungsprognose</h2>
+    <span class="muted">Nächste 4 Stunden</span>
+  </div>
+  <div class="forecast-grid" id="forecast">
+    <div class="muted">Prognose wird berechnet...</div>
+  </div>
+  <p class="muted" id="forecastNote"></p>
+</section>
+
+<div id="error"></div>
+<footer>
+  EVO Fitness Lehel · Automatische Messung alle 30 Minuten ·
+  Prognosen sind Schätzungen auf Basis historischer Messwerte.
+</footer>
+</main>
+
+<script>
+let records = [];
+let chart;
+
+const $ = id => document.getElementById(id);
+const dateFormat = value => new Date(value).toLocaleString("de-DE", {
+  day:"2-digit", month:"2-digit", hour:"2-digit", minute:"2-digit"
+});
+
+function forecastAt(date) {
+  const targetDay = date.getDay();
+  const targetMinutes = date.getHours()*60 + date.getMinutes();
+
+  // Vergleichbare Zeitpunkte desselben Wochentags aus den letzten 6 Wochen
+  const samples = records.filter(r => {
+    const d = new Date(r.timestamp);
+    const minutes = d.getHours()*60 + d.getMinutes();
+    const diff = Math.abs(minutes-targetMinutes);
+    return d.getDay() === targetDay &&
+      diff <= 60 &&
+      date-d >= 0 &&
+      date-d <= 42*24*60*60*1000;
+  });
+
+  if (samples.length >= 2) {
+    return {
+      value: samples.reduce((sum,r)=>sum+r.current,0)/samples.length,
+      count: samples.length
+    };
+  }
+
+  // Fallback: Durchschnitt der letzten vergleichbaren Messungen
+  const recent = records.slice(-12);
+  return {
+    value: recent.reduce((sum,r)=>sum+r.current,0)/Math.max(1,recent.length),
+    count: recent.length
+  };
+}
+
+function drawForecast() {
+  const now = new Date();
+  const latest = records[records.length-1];
+  const items = [];
+
+  for (let h=1; h<=4; h++) {
+    const target = new Date(now.getTime()+h*60*60*1000);
+    const result = forecastAt(target);
+    const value = Math.max(0,Math.round(result.value));
+    items.push(`<div class="forecast-item">
+      <small>${target.toLocaleTimeString("de-DE",{hour:"2-digit",minute:"2-digit"})} Uhr</small>
+      <strong>${value} <span class="unit">Pers.</span></strong>
+    </div>`);
+  }
+
+  $("forecast").innerHTML = items.join("");
+  $("forecastNote").textContent =
+    "Statistische Schätzung anhand historischer Werte ähnlicher Wochentage und Uhrzeiten. " +
+    "Die Datenbasis wächst mit jeder Messung.";
+}
+
+function drawChart() {
+  const hours = Number($("range").value);
+  const cutoff = Date.now()-hours*60*60*1000;
+  const filtered = records.filter(r=>new Date(r.timestamp).getTime()>=cutoff);
+
+  const labels = filtered.map(r=>dateFormat(r.timestamp));
+  const values = filtered.map(r=>r.current);
+
+  if (chart) chart.destroy();
+
+  chart = new Chart($("historyChart"), {
+    type:"line",
+    data:{
+      labels,
+      datasets:[{
+        label:"Besucher",
+        data:values,
+        borderColor:"#42d392",
+        backgroundColor:"rgba(66,211,146,.12)",
+        fill:true,
+        tension:.3,
+        pointRadius:filtered.length>100?0:2,
+        borderWidth:2
+      }]
+    },
+    options:{
+      responsive:true, maintainAspectRatio:false,
+      interaction:{intersect:false,mode:"index"},
+      plugins:{legend:{display:false}},
+      scales:{
+        x:{ticks:{color:"#91a1b5",maxTicksLimit:8},grid:{display:false}},
+        y:{beginAtZero:true,ticks:{color:"#91a1b5",precision:0},
+          grid:{color:"#263445"}}
+      }
+    }
+  });
+}
+
+function updateDashboard() {
+  if (!records.length) {
+    $("status").textContent="● Keine Daten";
+    $("error").textContent="Noch keine Messdaten vorhanden.";
+    return;
+  }
+
+  const latest = records[records.length-1];
+  const percent = latest.max_capacity > 0
+    ? latest.current/latest.max_capacity*100 : 0;
+  const age = Date.now()-new Date(latest.timestamp).getTime();
+
+  $("current").textContent=latest.current;
+  $("capacity").textContent="Kapazität: "+latest.max_capacity+" Personen";
+  $("percent").textContent=percent.toFixed(1)+" %";
+  $("fill").style.width=Math.min(100,percent)+"%";
+  $("fill").style.background=percent>=70?"#ff6868":percent>=40?"#ffb454":"#42d392";
+  $("updated").textContent=dateFormat(latest.timestamp);
+  $("freshness").textContent="Vor "+Math.max(0,Math.round(age/60000))+" Minuten";
+  $("status").textContent=age>60*60*1000?"● Daten veraltet":"● Daten verfügbar";
+  $("status").style.color=age>60*60*1000?"#ffb454":"#42d392";
+
+  drawChart();
+  drawForecast();
+}
+
+async function loadData() {
+  try {
+    const response=await fetch("./data.json?t="+Date.now(),{cache:"no-store"});
+    if(!response.ok) throw new Error("HTTP "+response.status);
+    const data=await response.json();
+
+    records=data.filter(r=>
+      r.timestamp && Number.isFinite(Number(r.current)) &&
+      Number.isFinite(Number(r.max_capacity))
+    ).map(r=>({
+      timestamp:r.timestamp,
+      current:Number(r.current),
+      max_capacity:Number(r.max_capacity)
+    })).sort((a,b)=>new Date(a.timestamp)-new Date(b.timestamp));
+
+    $("error").textContent="";
+    updateDashboard();
+  } catch(e) {
+    $("status").textContent="● Verbindungsfehler";
+    $("error").textContent="Daten konnten nicht geladen werden: "+e.message;
+  }
+}
+
+$("range").addEventListener("change",drawChart);
+loadData();
+setInterval(loadData,5*60*1000);
+</script>
+</body>
+</html>
