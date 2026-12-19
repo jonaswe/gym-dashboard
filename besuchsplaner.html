@@ -1,0 +1,404 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Gym Lehel | Besuchsplaner</title>
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+<style>
+:root {
+  --bg:#0b1018; --panel:#141d29; --border:#263445;
+  --text:#edf3fa; --muted:#91a1b5;
+  --green:#42d392; --blue:#55aaff; --orange:#ffb454; --red:#ff6868;
+}
+* { box-sizing:border-box }
+body {
+  margin:0; background:var(--bg); color:var(--text);
+  font-family:Inter,system-ui,-apple-system,sans-serif;
+}
+main { max-width:1180px; margin:auto; padding:32px 22px 60px }
+header { display:flex; justify-content:space-between; align-items:center;
+  gap:15px; margin-bottom:28px }
+h1 { font-size:25px; margin:0; letter-spacing:-.7px }
+h1 span { color:var(--green) }
+h2 { font-size:17px; margin:0 }
+.subtitle, .muted { color:var(--muted); font-size:13px }
+.status { font-size:12px; color:var(--green); border:1px solid #285b49;
+  padding:7px 11px; border-radius:20px; white-space:nowrap }
+.card { background:var(--panel); border:1px solid var(--border);
+  border-radius:15px; padding:22px; min-width:0 }
+.controls { display:flex; gap:16px; flex-wrap:wrap; align-items:flex-end }
+.control { display:flex; flex-direction:column; gap:6px; min-width:180px }
+.control label { color:var(--muted); font-size:13px }
+select { background:#202d3d; color:var(--text); border:1px solid var(--border);
+  border-radius:8px; padding:9px 11px; font-size:14px }
+.kpis { display:grid; grid-template-columns:repeat(3,1fr); gap:16px; margin-top:20px }
+.label { color:var(--muted); font-size:13px }
+.big { font-size:30px; font-weight:750; letter-spacing:-1.1px; margin:10px 0 4px }
+.big.small { font-size:22px }
+.pill { display:inline-block; font-size:12px; border:1px solid;
+  border-radius:20px; padding:3px 10px }
+.section { margin-top:20px }
+.section-title { display:flex; justify-content:space-between; align-items:center;
+  gap:12px; margin-bottom:14px; flex-wrap:wrap }
+.rec { display:grid; grid-template-columns:36px 1fr auto auto; gap:14px;
+  align-items:center; padding:14px 0; border-bottom:1px solid var(--border) }
+.rec:last-child { border-bottom:none }
+.rank { font-size:18px; font-weight:700; color:var(--muted) }
+.rec .time { font-size:18px; font-weight:650 }
+.rec .numbers { text-align:right; font-size:14px }
+.chart-wrap { height:280px; position:relative }
+table { width:100%; border-collapse:collapse; font-size:14px }
+th, td { text-align:right; padding:9px 8px; border-bottom:1px solid var(--border) }
+th:first-child, td:first-child { text-align:left }
+th { color:var(--muted); font-weight:500; font-size:13px }
+.note { font-size:13px; color:var(--muted); margin-top:12px; line-height:1.5 }
+footer { margin-top:24px; color:var(--muted); font-size:12px; text-align:center }
+#error { color:var(--orange); font-size:13px; margin-top:12px }
+@media (max-width:720px) {
+  main { padding:22px 14px 40px }
+  h1 { font-size:20px }
+  .kpis { grid-template-columns:1fr }
+  .rec { grid-template-columns:28px 1fr; }
+  .rec .numbers { grid-column:2; text-align:left }
+  .rec .pill-col { grid-column:2 }
+}
+</style>
+</head>
+<body>
+<main>
+<header>
+  <div>
+    <h1>GYM <span>LEHEL</span></h1>
+    <div class="subtitle">Besuchsplaner · Wann trainieren?</div>
+  </div>
+  <div class="status" id="status">● Verbinde...</div>
+</header>
+
+<section class="card">
+  <div class="controls">
+    <div class="control">
+      <label for="day">Wochentag</label>
+      <select id="day">
+        <option value="1">Montag</option>
+        <option value="2">Dienstag</option>
+        <option value="3">Mittwoch</option>
+        <option value="4">Donnerstag</option>
+        <option value="5">Freitag</option>
+        <option value="6">Samstag</option>
+        <option value="0">Sonntag</option>
+      </select>
+    </div>
+    <div class="control">
+      <label for="dur">Trainingsdauer</label>
+      <select id="dur">
+        <option value="30">30 Minuten</option>
+        <option value="60" selected>60 Minuten</option>
+        <option value="90">90 Minuten</option>
+        <option value="120">120 Minuten</option>
+      </select>
+    </div>
+  </div>
+
+  <div class="kpis">
+    <div class="card">
+      <div class="label">Ruhigstes Zeitfenster</div>
+      <div class="big small" id="bestTime">–</div>
+      <div class="muted" id="bestNote">–</div>
+    </div>
+    <div class="card">
+      <div class="label">Ø Auslastung in diesem Fenster</div>
+      <div class="big" id="bestPct">–</div>
+      <span class="pill" id="bestLevel">–</span>
+    </div>
+    <div class="card">
+      <div class="label">Datenbasis</div>
+      <div class="big small" id="sample">–</div>
+      <div class="muted" id="sampleNote">Messungen für diesen Wochentag</div>
+    </div>
+  </div>
+</section>
+
+<section class="section card">
+  <div class="section-title">
+    <h2>Beste Zeitfenster</h2>
+    <span class="muted" id="recsNote"></span>
+  </div>
+  <div id="recs"></div>
+</section>
+
+<section class="section card">
+  <div class="section-title">
+    <h2>Alle Startzeiten im Vergleich</h2>
+    <span class="muted">Ø Auslastung je Startzeit</span>
+  </div>
+  <div class="chart-wrap"><canvas id="startChart"></canvas></div>
+</section>
+
+<section class="section card">
+  <div class="section-title">
+    <h2>Ruhigstes Fenster pro Wochentag</h2>
+    <span class="muted" id="weekNote"></span>
+  </div>
+  <table>
+    <thead>
+      <tr><th>Wochentag</th><th>Zeitfenster</th><th>Ø Auslastung</th><th>Ø Personen</th><th>Datenbasis</th></tr>
+    </thead>
+    <tbody id="week"></tbody>
+  </table>
+  <p class="note">
+    Die Empfehlungen basieren auf Durchschnittswerten vergangener Messungen, nicht auf Live-Daten.
+    Bei wenigen Messungen pro Zeitfenster sind die Werte unsicher. Das wird mit jeder Woche besser.
+  </p>
+</section>
+
+<div id="error"></div>
+<footer>
+  GYM Fitness Lehel · Öffnungszeiten 6:00 bis 23:00 Uhr · Stand: <span id="lastLoad">–</span>
+</footer>
+</main>
+
+<script>
+const $ = id => document.getElementById(id);
+const TZ = "Europe/Berlin";
+// Halbstunden-Slots: 12 = 06:00, 46 = 23:00 (Ende der Öffnungszeit)
+const FIRST = 12, END = 46, SLOTS = 48;
+const DAY_INDEX = { Sun:0, Mon:1, Tue:2, Wed:3, Thu:4, Fri:5, Sat:6 };
+const DAY_NAMES = ["Sonntag","Montag","Dienstag","Mittwoch","Donnerstag","Freitag","Samstag"];
+const ORDER = [1,2,3,4,5,6,0];
+let records = [];
+let stats = null, allStats = null;
+let chart = null;
+
+function dayOf(ts) {
+  return DAY_INDEX[new Intl.DateTimeFormat("en-US",
+    { timeZone:TZ, weekday:"short" }).format(new Date(ts))];
+}
+function slotOf(ts) {
+  const parts = new Intl.DateTimeFormat("en-GB", {
+    timeZone:TZ, hour:"2-digit", minute:"2-digit", hourCycle:"h23"
+  }).formatToParts(new Date(ts));
+  const h = Number(parts.find(p => p.type === "hour").value);
+  const m = Number(parts.find(p => p.type === "minute").value);
+  return h * 2 + (m >= 30 ? 1 : 0);
+}
+function fmtSlot(s) {
+  return String(Math.floor(s / 2)).padStart(2, "0") + ":" + (s % 2 ? "30" : "00");
+}
+function level(pct) {
+  if (pct >= 70) return { label:"Voll", color:"#ff6868" };
+  if (pct >= 40) return { label:"Mittel", color:"#ffb454" };
+  return { label:"Ruhig", color:"#42d392" };
+}
+
+function buildStats(recs) {
+  const empty = () => ({ sumPct:0, sumAbs:0, n:0 });
+  stats = Array.from({ length:7 }, () => Array.from({ length:SLOTS }, empty));
+  allStats = Array.from({ length:SLOTS }, empty);
+  recs.forEach(r => {
+    if (!(r.max_capacity > 0)) return;
+    const s = slotOf(r.timestamp);
+    const pct = r.current / r.max_capacity * 100;
+    const c = stats[dayOf(r.timestamp)][s];
+    c.sumPct += pct; c.sumAbs += r.current; c.n++;
+    const a = allStats[s];
+    a.sumPct += pct; a.sumAbs += r.current; a.n++;
+  });
+}
+
+// Durchschnitt eines Slots; fällt auf alle Tage zurück, wenn der Wochentag keine Daten hat
+function slotAvg(day, slot) {
+  const c = stats[day][slot];
+  if (c.n) return { pct:c.sumPct / c.n, abs:c.sumAbs / c.n, n:c.n, fb:false };
+  const a = allStats[slot];
+  if (a.n) return { pct:a.sumPct / a.n, abs:a.sumAbs / a.n, n:a.n, fb:true };
+  return null;
+}
+
+// Alle möglichen Startzeiten für eine Dauer, die innerhalb der Öffnungszeit enden
+function scoreWindows(day, durSlots) {
+  const out = [];
+  for (let s = FIRST; s + durSlots <= END; s++) {
+    let pct = 0, abs = 0, minN = Infinity, fb = false, ok = true;
+    for (let k = 0; k < durSlots; k++) {
+      const a = slotAvg(day, s + k);
+      if (!a) { ok = false; break; }
+      pct += a.pct; abs += a.abs;
+      minN = Math.min(minN, a.n);
+      fb = fb || a.fb;
+    }
+    if (ok) out.push({
+      start:s, end:s + durSlots,
+      pct: pct / durSlots, abs: abs / durSlots, minN, fb
+    });
+  }
+  return out;
+}
+
+// Beste Fenster, die sich nicht überlappen
+function pickRecommendations(list, count) {
+  const sorted = [...list].sort((a, b) => a.pct - b.pct);
+  const picked = [];
+  for (const w of sorted) {
+    if (picked.every(p => w.end <= p.start || w.start >= p.end)) picked.push(w);
+    if (picked.length === count) break;
+  }
+  return picked;
+}
+
+function renderRecs(recs, durMin) {
+  $("recs").innerHTML = recs.map((w, i) => {
+    const lvl = level(w.pct);
+    return `<div class="rec">
+      <div class="rank">${i + 1}</div>
+      <div>
+        <div class="time">${fmtSlot(w.start)} – ${fmtSlot(w.end)} Uhr</div>
+        <div class="muted">${durMin} Minuten · Datenbasis: min. ${w.minN} Messungen${w.fb ? " · teils Ø aller Tage" : ""}</div>
+      </div>
+      <div class="numbers">
+        <div>Ø ${Math.round(w.abs)} Pers.</div>
+        <div class="muted">${w.pct.toFixed(0)} %</div>
+      </div>
+      <div class="pill-col"><span class="pill" style="color:${lvl.color};border-color:${lvl.color}">${lvl.label}</span></div>
+    </div>`;
+  }).join("");
+}
+
+function renderChart(list) {
+  if (chart) chart.destroy();
+  chart = new Chart($("startChart"), {
+    type: "bar",
+    data: {
+      labels: list.map(w => fmtSlot(w.start)),
+      datasets: [{
+        data: list.map(w => Math.round(w.pct * 10) / 10),
+        backgroundColor: list.map(w => level(w.pct).color),
+        borderRadius: 4
+      }]
+    },
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      plugins: {
+        legend: { display:false },
+        tooltip: {
+          callbacks: {
+            title: items => {
+              const w = list[items[0].dataIndex];
+              return `${fmtSlot(w.start)} – ${fmtSlot(w.end)} Uhr`;
+            },
+            label: ctx => {
+              const w = list[ctx.dataIndex];
+              return `Ø ${Math.round(w.abs)} Pers. (${w.pct.toFixed(0)} %) · min. ${w.minN} Messungen`;
+            }
+          }
+        }
+      },
+      scales: {
+        x: { ticks:{ color:"#91a1b5", maxRotation:0, autoSkip:true, maxTicksLimit:12 }, grid:{ display:false } },
+        y: { beginAtZero:true, max:100, ticks:{ color:"#91a1b5", callback: v => v + " %" }, grid:{ color:"#263445" } }
+      }
+    }
+  });
+}
+
+function renderWeek(durSlots, durMin) {
+  $("week").innerHTML = ORDER.map(day => {
+    const best = pickRecommendations(scoreWindows(day, durSlots), 1)[0];
+    if (!best) {
+      return `<tr><td>${DAY_NAMES[day]}</td><td colspan="4" class="muted">Keine Daten</td></tr>`;
+    }
+    const lvl = level(best.pct);
+    const warn = best.minN < 3 ? " · wenig Daten" : "";
+    return `<tr>
+      <td>${DAY_NAMES[day]}</td>
+      <td>${fmtSlot(best.start)} – ${fmtSlot(best.end)} Uhr</td>
+      <td><span class="pill" style="color:${lvl.color};border-color:${lvl.color}">${best.pct.toFixed(0)} % · ${lvl.label}</span></td>
+      <td>${Math.round(best.abs)}</td>
+      <td class="muted">min. ${best.minN}${warn}</td>
+    </tr>`;
+  }).join("");
+  $("weekNote").textContent = `Für ${durMin} Minuten Training`;
+}
+
+function render() {
+  const day = Number($("day").value);
+  const durMin = Number($("dur").value);
+  const durSlots = durMin / 30;
+  const list = scoreWindows(day, durSlots);
+
+  if (!list.length) {
+    $("bestTime").textContent = "–";
+    $("bestNote").textContent = "Noch keine Daten";
+    $("recs").innerHTML = "";
+    return;
+  }
+  const recs = pickRecommendations(list, 5);
+  const best = recs[0];
+  const lvl = level(best.pct);
+
+  $("bestTime").textContent = `${fmtSlot(best.start)} – ${fmtSlot(best.end)} Uhr`;
+  $("bestNote").textContent = `${DAY_NAMES[day]}, ${durMin} Minuten${best.fb ? " · Ø aller Tage" : ""}`;
+  $("bestPct").textContent = best.pct.toFixed(0) + " %";
+  $("bestLevel").textContent = `${lvl.label} · ca. ${Math.round(best.abs)} Personen`;
+  $("bestLevel").style.color = lvl.color;
+  $("bestLevel").style.borderColor = lvl.color;
+
+  const dayTotal = stats[day].reduce((s, c) => s + c.n, 0);
+  $("sample").textContent = `${dayTotal} Messungen`;
+  $("sampleNote").textContent = `für ${DAY_NAMES[day]} · min. ${best.minN} pro Zeitslot im Fenster`;
+
+  $("recsNote").textContent = `Top ${recs.length} ohne Überschneidung`;
+  renderRecs(recs, durMin);
+  renderChart(list);
+  renderWeek(durSlots, durMin);
+}
+
+async function loadData() {
+  try {
+    const response = await fetch("./data.json?t=" + Date.now(), { cache:"no-store" });
+    if (!response.ok) throw new Error("HTTP " + response.status);
+    const data = await response.json();
+    records = data
+      .filter(r => r.timestamp &&
+        Number.isFinite(Number(r.current)) &&
+        Number.isFinite(Number(r.max_capacity)))
+      .map(r => ({
+        timestamp: r.timestamp,
+        current: Number(r.current),
+        max_capacity: Number(r.max_capacity)
+      }))
+      .filter(r => {
+        const s = slotOf(r.timestamp);
+        return s >= FIRST && s < END;
+      });
+
+    if (!records.length) {
+      $("status").textContent = "● Keine Daten";
+      $("error").textContent = "Noch keine Messdaten vorhanden.";
+      return;
+    }
+    buildStats(records);
+    $("error").textContent = "";
+    $("status").textContent = "● Aktuell";
+    $("status").style.color = "#42d392";
+    $("lastLoad").textContent = new Date().toLocaleTimeString("de-DE",
+      { timeZone:TZ, hour:"2-digit", minute:"2-digit" }) + " Uhr";
+    render();
+  } catch (e) {
+    $("status").textContent = "● Verbindungsfehler";
+    $("status").style.color = "#ff6868";
+    $("error").textContent = "Daten konnten nicht geladen werden: " + e.message;
+  }
+}
+
+// Standard: heutiger Wochentag in Berlin
+$("day").value = String(DAY_INDEX[new Intl.DateTimeFormat("en-US",
+  { timeZone:TZ, weekday:"short" }).format(new Date())]);
+$("day").addEventListener("change", () => { if (stats) render(); });
+$("dur").addEventListener("change", () => { if (stats) render(); });
+loadData();
+setInterval(loadData, 5 * 60 * 1000);
+</script>
+</body>
+</html>
