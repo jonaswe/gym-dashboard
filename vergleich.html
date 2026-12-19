@@ -1,0 +1,347 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Gym Lehel | Prognose vs. Realität</title>
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+<style>
+:root {
+  --bg:#0b1018; --panel:#141d29; --border:#263445;
+  --text:#edf3fa; --muted:#91a1b5;
+  --green:#42d392; --blue:#55aaff; --orange:#ffb454; --red:#ff6868;
+}
+* { box-sizing:border-box }
+body {
+  margin:0; background:var(--bg); color:var(--text);
+  font-family:Inter,system-ui,-apple-system,sans-serif;
+}
+main { max-width:1180px; margin:auto; padding:32px 22px 60px }
+header { display:flex; justify-content:space-between; align-items:center;
+  gap:15px; margin-bottom:28px }
+h1 { font-size:25px; margin:0; letter-spacing:-.7px }
+h1 span { color:var(--green) }
+h2 { font-size:17px; margin:0 }
+.subtitle, .muted { color:var(--muted); font-size:13px }
+.status { font-size:12px; color:var(--green); border:1px solid #285b49;
+  padding:7px 11px; border-radius:20px; white-space:nowrap }
+.card { background:var(--panel); border:1px solid var(--border);
+  border-radius:15px; padding:22px; min-width:0 }
+.kpis { display:grid; grid-template-columns:repeat(4,1fr); gap:16px }
+.label { color:var(--muted); font-size:13px }
+.big { font-size:32px; font-weight:750; letter-spacing:-1.2px; margin:10px 0 4px }
+.big.small { font-size:22px }
+.unit { font-size:14px; color:var(--muted); font-weight:400 }
+.section { margin-top:20px }
+.section-title { display:flex; justify-content:space-between; align-items:center;
+  gap:12px; margin-bottom:14px; flex-wrap:wrap }
+select { background:#202d3d; color:var(--text); border:1px solid var(--border);
+  border-radius:8px; padding:8px 11px; font-size:13px }
+.chart-wrap { height:320px; position:relative }
+.legend { display:flex; gap:18px; font-size:13px; color:var(--muted); margin-top:10px }
+.legend i { display:inline-block; width:18px; height:3px; border-radius:2px;
+  vertical-align:middle; margin-right:6px }
+table { width:100%; border-collapse:collapse; font-size:14px }
+th, td { text-align:right; padding:9px 8px; border-bottom:1px solid var(--border) }
+th:first-child, td:first-child { text-align:left }
+th { color:var(--muted); font-weight:500; font-size:13px }
+.pos { color:var(--orange) }
+.neg { color:var(--green) }
+.note { font-size:13px; color:var(--muted); margin-top:12px; line-height:1.5 }
+footer { margin-top:24px; color:var(--muted); font-size:12px; text-align:center }
+#error { color:var(--orange); font-size:13px; margin-top:12px }
+@media (max-width:900px) { .kpis { grid-template-columns:repeat(2,1fr) } }
+@media (max-width:720px) {
+  main { padding:22px 14px 40px }
+  h1 { font-size:20px }
+  .chart-wrap { height:240px }
+}
+</style>
+</head>
+<body>
+<main>
+<header>
+  <div>
+    <h1>GYM <span>LEHEL</span></h1>
+    <div class="subtitle">Prognose vs. Realität · Backtest</div>
+  </div>
+  <div class="status" id="status">● Verbinde...</div>
+</header>
+
+<section class="kpis">
+  <div class="card">
+    <div class="label">Ø Abweichung</div>
+    <div class="big" id="mae">–</div>
+    <div class="muted">Personen pro Messung</div>
+  </div>
+  <div class="card">
+    <div class="label">Tendenz</div>
+    <div class="big small" id="bias">–</div>
+    <div class="muted" id="biasNote">Prognose über/unter Realität</div>
+  </div>
+  <div class="card">
+    <div class="label">Abweichung zur Kapazität</div>
+    <div class="big" id="capDev">–</div>
+    <div class="muted">Ø in % der Kapazität</div>
+  </div>
+  <div class="card">
+    <div class="label">Trefferquote</div>
+    <div class="big" id="hitRate">–</div>
+    <div class="muted" id="hitNote">gleiche Auslastungsstufe</div>
+  </div>
+</section>
+
+<section class="section card">
+  <div class="section-title">
+    <h2>Verlauf: Realität vs. Prognose</h2>
+    <select id="range">
+      <option value="24">Letzte 24 Stunden</option>
+      <option value="168" selected>Letzte 7 Tage</option>
+      <option value="720">Letzte 30 Tage</option>
+      <option value="0">Alle Daten</option>
+    </select>
+  </div>
+  <div class="chart-wrap"><canvas id="compareChart"></canvas></div>
+  <div class="legend">
+    <span><i style="background:#42d392"></i>Realität (gemessen)</span>
+    <span><i style="background:#55aaff"></i>Prognose (damals berechnet)</span>
+  </div>
+</section>
+
+<section class="section card">
+  <div class="section-title">
+    <h2>Letzte Messungen im Vergleich</h2>
+    <span class="muted" id="tableNote"></span>
+  </div>
+  <table>
+    <thead>
+      <tr><th>Zeit</th><th>Realität</th><th>Prognose</th><th>Abweichung</th></tr>
+    </thead>
+    <tbody id="rows"></tbody>
+  </table>
+  <p class="note">
+    So funktioniert der Backtest: Für jede Messung wird die Prognose so berechnet, wie sie
+    damals möglich gewesen wäre. Dafür werden nur Messungen verwendet, die zeitlich davor liegen
+    (gleicher Wochentag und gleiche Stunde, sonst gleiche Stunde über alle Tage).
+    Dadurch gibt es keinen Blick in die Zukunft. Messungen ohne vorherige Vergleichswerte bleiben
+    unbewertet.
+  </p>
+</section>
+
+<div id="error"></div>
+<footer>
+  GYM Fitness Lehel · Öffnungszeiten 6:00 bis 23:00 Uhr · Stand: <span id="lastLoad">–</span>
+</footer>
+</main>
+
+<script>
+const $ = id => document.getElementById(id);
+const TZ = "Europe/Berlin";
+const OPEN_FROM = 6;
+const OPEN_TO = 23;
+let records = [];
+let scored = [];
+let chart = null;
+
+function berlin(ts) {
+  const d = new Date(ts);
+  const day = { Sun:0, Mon:1, Tue:2, Wed:3, Thu:4, Fri:5, Sat:6 }[
+    new Intl.DateTimeFormat("en-US", { timeZone:TZ, weekday:"short" }).format(d)];
+  const hour = Number(new Intl.DateTimeFormat("en-GB",
+    { timeZone:TZ, hour:"2-digit", hourCycle:"h23" }).format(d));
+  return { day, hour };
+}
+function isOpenAt(ts) {
+  const h = berlin(ts).hour;
+  return h >= OPEN_FROM && h <= OPEN_TO;
+}
+function fmtDateTime(ts) {
+  return new Date(ts).toLocaleString("de-DE", {
+    timeZone:TZ, day:"2-digit", month:"2-digit", hour:"2-digit", minute:"2-digit"
+  });
+}
+function levelOf(pct) {
+  if (pct >= 70) return "Voll";
+  if (pct >= 40) return "Mittel";
+  return "Ruhig";
+}
+function signed(n) {
+  const r = Math.round(n * 10) / 10;
+  return (r > 0 ? "+" : "") + r;
+}
+
+// Backtest: jede Messung wird nur mit Daten bewertet, die vorher bekannt waren
+function backtest(recs) {
+  const slot = Array.from({ length:7 }, () =>
+    Array.from({ length:24 }, () => ({ sum:0, n:0 })));
+  const hourAll = Array.from({ length:24 }, () => ({ sum:0, n:0 }));
+  return recs.map(r => {
+    const { day, hour } = berlin(r.timestamp);
+    const s = slot[day][hour];
+    let pred = null;
+    if (s.n) pred = s.sum / s.n;
+    else if (hourAll[hour].n) pred = hourAll[hour].sum / hourAll[hour].n;
+    // erst nach der Prognose den Wert dem Speicher hinzufügen
+    s.sum += r.current; s.n++;
+    hourAll[hour].sum += r.current; hourAll[hour].n++;
+    return { ...r, pred };
+  });
+}
+
+function computeMetrics(points) {
+  const valid = points.filter(p => p.pred !== null && p.max_capacity > 0);
+  if (!valid.length) return null;
+  let abs = 0, bias = 0, capDev = 0, hits = 0;
+  valid.forEach(p => {
+    const d = p.current - p.pred;
+    abs += Math.abs(d);
+    bias += d;
+    capDev += Math.abs(d) / p.max_capacity * 100;
+    const realLvl = levelOf(p.current / p.max_capacity * 100);
+    const predLvl = levelOf(p.pred / p.max_capacity * 100);
+    if (realLvl === predLvl) hits++;
+  });
+  const n = valid.length;
+  return {
+    n,
+    mae: abs / n,
+    bias: bias / n,
+    capDev: capDev / n,
+    hitRate: hits / n * 100
+  };
+}
+
+function drawChart(points) {
+  if (chart) chart.destroy();
+  chart = new Chart($("compareChart"), {
+    type: "line",
+    data: {
+      labels: points.map(p => fmtDateTime(p.timestamp)),
+      datasets: [
+        {
+          label: "Realität",
+          data: points.map(p => p.current),
+          borderColor: "#42d392",
+          backgroundColor: "rgba(66,211,146,.10)",
+          fill: true,
+          tension: .3,
+          pointRadius: points.length > 100 ? 0 : 2,
+          borderWidth: 2
+        },
+        {
+          label: "Prognose",
+          data: points.map(p => p.pred === null ? null : Math.round(p.pred * 10) / 10),
+          borderColor: "#55aaff",
+          borderDash: [6, 4],
+          fill: false,
+          tension: .3,
+          pointRadius: 0,
+          borderWidth: 2,
+          spanGaps: true
+        }
+      ]
+    },
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      interaction: { intersect:false, mode:"index" },
+      plugins: { legend: { display:false } },
+      scales: {
+        x: { ticks:{ color:"#91a1b5", maxTicksLimit:8 }, grid:{ display:false } },
+        y: {
+          beginAtZero: true,
+          ticks: { color:"#91a1b5", precision:0 },
+          grid: { color:"#263445" }
+        }
+      }
+    }
+  });
+}
+
+function drawTable(points) {
+  const rows = points.filter(p => p.pred !== null).slice(-12).reverse();
+  $("rows").innerHTML = rows.length
+    ? rows.map(p => {
+        const d = p.current - p.pred;
+        const cls = d > 0 ? "pos" : d < 0 ? "neg" : "";
+        return `<tr>
+          <td>${fmtDateTime(p.timestamp)} Uhr</td>
+          <td>${p.current}</td>
+          <td>${Math.round(p.pred * 10) / 10}</td>
+          <td class="${cls}">${signed(d)}</td>
+        </tr>`;
+      }).join("")
+    : `<tr><td colspan="4" class="muted">Noch keine bewertbaren Messungen im Zeitraum</td></tr>`;
+  $("tableNote").textContent = rows.length
+    ? `Die letzten ${rows.length} bewertbaren Messungen`
+    : "";
+}
+
+function render() {
+  const hours = Number($("range").value);
+  const cutoff = hours ? Date.now() - hours * 3600000 : 0;
+  const points = scored.filter(p => new Date(p.timestamp).getTime() >= cutoff);
+  const m = computeMetrics(points);
+
+  if (m) {
+    $("mae").textContent = "±" + m.mae.toFixed(1) + " Pers.";
+    $("bias").textContent = signed(m.bias) + " Pers.";
+    $("biasNote").textContent = m.bias > 0.5
+      ? "Prognose liegt meist über der Realität"
+      : m.bias < -0.5 ? "Prognose liegt meist unter der Realität"
+      : "Prognose liegt im Schnitt richtig";
+    $("capDev").textContent = m.capDev.toFixed(1) + " %";
+    $("hitRate").textContent = m.hitRate.toFixed(0) + " %";
+    $("hitNote").textContent = `gleiche Stufe bei ${m.n} Messungen`;
+  } else {
+    ["mae","bias","capDev","hitRate"].forEach(id => $(id).textContent = "–");
+    $("biasNote").textContent = "Prognose über/unter Realität";
+    $("hitNote").textContent = "gleiche Auslastungsstufe";
+  }
+
+  drawChart(points);
+  drawTable(points);
+}
+
+async function loadData() {
+  try {
+    const response = await fetch("./data.json?t=" + Date.now(), { cache:"no-store" });
+    if (!response.ok) throw new Error("HTTP " + response.status);
+    const data = await response.json();
+    records = data
+      .filter(r => r.timestamp &&
+        Number.isFinite(Number(r.current)) &&
+        Number.isFinite(Number(r.max_capacity)) &&
+        isOpenAt(r.timestamp))
+      .map(r => ({
+        timestamp: r.timestamp,
+        current: Number(r.current),
+        max_capacity: Number(r.max_capacity)
+      }))
+      .sort((a, b) => new Date(a.timestamp) - new Date(b.timestamp));
+
+    if (!records.length) {
+      $("status").textContent = "● Keine Daten";
+      $("error").textContent = "Noch keine Messdaten vorhanden.";
+      return;
+    }
+    scored = backtest(records);
+    $("error").textContent = "";
+    $("status").textContent = "● Auswertung aktuell";
+    $("status").style.color = "#42d392";
+    $("lastLoad").textContent = new Date().toLocaleTimeString("de-DE",
+      { timeZone:TZ, hour:"2-digit", minute:"2-digit" }) + " Uhr";
+    render();
+  } catch (e) {
+    $("status").textContent = "● Verbindungsfehler";
+    $("status").style.color = "#ff6868";
+    $("error").textContent = "Daten konnten nicht geladen werden: " + e.message;
+  }
+}
+
+$("range").addEventListener("change", render);
+loadData();
+setInterval(loadData, 5 * 60 * 1000);
+</script>
+</body>
+</html>
